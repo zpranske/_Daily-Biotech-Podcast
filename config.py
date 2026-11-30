@@ -46,8 +46,8 @@ ELEVEN_OUTPUT_FORMAT = "mp3_44100_128"
 # dashboard (Voices → a voice → "ID", or the Voice Library). The label on the
 # left must match the labels the script uses (HOST / EXPERT).
 SPEAKER_VOICES = {
-    "HOST": "REPLACE_WITH_HOST_VOICE_ID",
-    "EXPERT": "REPLACE_WITH_EXPERT_VOICE_ID",
+    "HOST": "1SM7GgM6IMuvQlz2BwM3",
+    "EXPERT": "56AoDkrOh6qfVPDXZ7Pt",
 }
 
 # Text-to-Dialogue is most reliable at <= ~2000 characters per request, so we
