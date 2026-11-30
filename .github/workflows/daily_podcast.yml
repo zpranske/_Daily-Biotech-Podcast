@@ -1,7 +1,8 @@
 name: Daily Biotech Podcast
 on:
   schedule:
-    - cron: '0 4 * * 2,5'
+    - cron: '0 5 * * 2,5'
+      timezone: 'America/New_York'
   workflow_dispatch: # Allows you to run it manually to test
     inputs:
       script_only:
