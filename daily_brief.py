@@ -338,6 +338,11 @@ def parse_dialogue(script):
     return turns
 
 
+def strip_speaker_labels(script):
+    """Removes the HOST:/EXPERT: turn labels for a clean human-readable transcript."""
+    return _SPEAKER_RE.sub("", script)
+
+
 def _split_long_text(text, budget):
     """Splits a single turn's text into <=budget pieces at whitespace."""
     if len(text) <= budget:
@@ -512,10 +517,10 @@ def main():
     recent_context = build_recent_context(recent_episodes)
     clean_script = generate_clean_script(full_content, recent_context)
 
-    # Save Readable Transcript
+    # Save Readable Transcript (speaker labels stripped for the delivered file).
     transcript_filename = "daily_brief.txt"
     with open(transcript_filename, "w", encoding="utf-8") as f:
-        f.write(clean_script)
+        f.write(strip_speaker_labels(clean_script))
     print("Clean transcript saved.")
 
     if SCRIPT_ONLY:
