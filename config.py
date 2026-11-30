@@ -27,14 +27,32 @@ SCRIPT_MAX_TOKENS = 12000
 SUMMARY_MODEL = "claude-haiku-5-5"
 
 # Model used to rewrite acronyms/abbreviations phonetically for TTS (optimize_script_for_audio).
-# Still on OpenAI for now — part of the TTS pipeline, which we haven't migrated yet.
+# Still on OpenAI — a text step that prepares the script before audio synthesis.
 ABBREVIATION_MODEL = "gpt-5.6-luna"
 
-# Model used to synthesize the audio (text_to_speech).
-TTS_MODEL = "gpt-4o-mini-tts"
+# --- ElevenLabs Text-to-Dialogue (audio synthesis) ---
+# The script is a two-host dialogue; each turn is labelled HOST: or EXPERT:
+# (see prompts/neuro_prompt.txt). We render it with ElevenLabs' multi-speaker
+# Text-to-Dialogue API, giving each host a different voice.
 
-# Voice used for the TTS audio.
-TTS_VOICE = "alloy"
+# ElevenLabs model id. eleven_v4 is the expressive, batch-friendly flagship
+# (eleven_v4_turbo is real-time/WebSocket-oriented and not a fit for a batch render).
+ELEVEN_MODEL = "eleven_v4"
+
+# Output audio format (query param on the Text-to-Dialogue endpoint).
+ELEVEN_OUTPUT_FORMAT = "mp3_44100_128"
+
+# Voice id per speaker label. FILL THESE IN with voice ids from your ElevenLabs
+# dashboard (Voices → a voice → "ID", or the Voice Library). The label on the
+# left must match the labels the script uses (HOST / EXPERT).
+SPEAKER_VOICES = {
+    "HOST": "REPLACE_WITH_HOST_VOICE_ID",
+    "EXPERT": "REPLACE_WITH_EXPERT_VOICE_ID",
+}
+
+# Text-to-Dialogue is most reliable at <= ~2000 characters per request, so we
+# batch turns up to this many characters and stitch the audio. Keep below 2000.
+DIALOGUE_CHAR_BUDGET = 1800
 
 # How many recent daily summaries to load as "context" before writing a new
 # script. These condensed summaries (not full transcripts) are fed to the script

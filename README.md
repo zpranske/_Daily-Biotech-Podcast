@@ -7,14 +7,15 @@ Currently configured for Fierce Biotech news, but easily customizable for any RS
 ## Setup Guide
 
 Follow these steps to fork this project and set it up for your own personal use. It takes about 10 minutes and requires no server hosting.
-Note: The cost per run is ~40 cents as of July 2026. TTS is the bulk of this cost (using gpt-4o-mini-tts at $12/1M tokens). Cost can be reduced significantly by delivering a text-only script.
+Note: Audio synthesis (ElevenLabs) is the bulk of the per-run cost — ElevenLabs bills by characters/credits, so a ~1000-2000 word script is the main driver. The Claude script-writing and OpenAI pronunciation steps are comparatively cheap. Use SCRIPT_ONLY (beta) mode to iterate on the script without spending on audio.
 
 ### 1. Prerequisites
-You will need four things before you start. Instructions for getting these are below.
+You will need five things before you start. Instructions for getting these are below.
 1. An Anthropic (Claude) API Key — used to write the podcast script
-2. An OpenAI API Key — used for the text-to-speech audio (Make sure your account is funded with a few dollars, as the API requires prepaid credits)
-3. A Telegram Bot Token
-4. Your personal Telegram Chat ID
+2. An OpenAI API Key — used for the acronym/pronunciation rewrite step (Make sure your account is funded with a few dollars, as the API requires prepaid credits)
+3. An ElevenLabs API Key — used to synthesize the two-host audio
+4. A Telegram Bot Token
+5. Your personal Telegram Chat ID
 
 ### 2a. Get your Anthropic API Key
 0. Create an Anthropic account at console.anthropic.com, if you don't have one yet
@@ -26,14 +27,20 @@ You will need four things before you start. Instructions for getting these are b
 1. Go to platform.openai.com/api-keys
 2. Create a new secret key, and call it whatever you want (e.g. "Podcast Bot"). This is your **OPENAI_API_KEY**
 
-### 2c. Create Your Telegram Bot
+### 2c. Get your ElevenLabs API Key and pick two voices
+0. Create an account at elevenlabs.io (a paid plan or credits are needed for API use)
+1. Go to your profile → **API Keys** and create a key. This is your **ELEVENLABS_API_KEY**
+2. Choose two voices for the hosts from **Voices** (your library or the Voice Library). Open each voice and copy its **Voice ID**
+3. Put those two IDs into `SPEAKER_VOICES` in **config.py** (`HOST` and `EXPERT`)
+
+### 2d. Create Your Telegram Bot
 0. Create a Telegram account, if you don't have one yet
 1. Open Telegram and search for "BotFather" (the official bot creation tool)
 2. Send the message '/newbot' and follow the prompts to give your bot a name and username. Call it whatever you want; e.g. "FierceSyncBot"
 3. BotFather will give you an HTTP API Token (it looks like '123456789:ABCdefGHIjklmNoPQRstuvwxyz'). This is your **TELEGRAM_TOKEN**
 4. **Important:** Search for your newly created bot's username in Telegram and click Start (or send it a message)
 
-### 2d. Get Your Personal Telegram Chat ID
+### 2e. Get Your Personal Telegram Chat ID
 1. In Telegram, search for "@GetMyIDBot"
 2. Click Start or send it a message
 3. It will reply with your personal ID number (e.g., '123456789'). This is your **TELEGRAM_CHAT_ID**
@@ -41,9 +48,10 @@ You will need four things before you start. Instructions for getting these are b
 ### 3. Fork and Configure the Repository
 1. Fork this repository to copy it to your GitHub
 2. In your forked repository, go to Settings -> Secrets and variables -> Actions
-3. Click "New repository secret" and add the following four secrets exactly as spelled:
+3. Click "New repository secret" and add the following five secrets exactly as spelled:
   **ANTHROPIC_API_KEY**: Paste your Anthropic API key here
   **OPENAI_API_KEY**: Paste your OpenAI API key here
+  **ELEVENLABS_API_KEY**: Paste your ElevenLabs API key here
   **TELEGRAM_TOKEN**: Paste your BotFather token here
   **TELEGRAM_CHAT_ID**: Paste your personal ID number here
 
@@ -82,14 +90,14 @@ You can easily tweak this script for your specific needs by editing 'daily_brief
 
 * **Change the News Source:** Update the **RSS_URL** variable at the top of the script to any valid RSS feed.
 * **Change the Podcast Persona:** Locate **neuro_prompt** inside the **prompts** folder and rewrite the instructions to do what you want it to do.
-* **Change the Voice:** Look for 'voice="alloy"' within **config.py**. See available voices here: https://developers.openai.com/api/docs/guides/text-to-speech/. You can also custom prompt it to tweak pacing and tone by changing the prompt in **tts_instructions.txt** within the **prompts** folder –– this is best tested using openai.fm first.
+* **Change the Voices:** The two hosts are voiced via ElevenLabs. Set each host's voice ID in `SPEAKER_VOICES` in **config.py** (`HOST` and `EXPERT`); find voice IDs in your ElevenLabs dashboard under **Voices**. The script uses `HOST:` / `EXPERT:` labels (see **prompts/neuro_prompt.txt**) to decide which voice reads each turn.
 * **Change the Schedule:** Edit the '.yml' file in the '.github/workflows/' directory. Modify the 'cron' string to change when the podcast runs (this is a standardized format and you can find many examples online).
 
 ## Dependencies
-* 'requests'
+* 'requests' (scraping + ElevenLabs Text-to-Dialogue audio)
 * 'beautifulsoup4'
 * 'feedparser'
 * 'anthropic' (script generation)
-* 'openai' (text-to-speech)
+* 'openai' (acronym/pronunciation rewrite)
 
 *(These are handled automatically by 'requirements.txt' via GitHub Actions).*
