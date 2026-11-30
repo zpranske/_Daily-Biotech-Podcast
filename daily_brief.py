@@ -424,9 +424,16 @@ def render_dialogue_audio(script):
     prior_request_ids = []
     wrote_any = False
 
+    # Optional top-level voice settings (stability dials expressiveness down).
+    settings = {}
+    if getattr(config, "ELEVEN_STABILITY", None) is not None:
+        settings["stability"] = config.ELEVEN_STABILITY
+
     with open(output_filename, "wb") as f:
         for i, batch in enumerate(batches):
             body = {"inputs": batch, "model_id": config.ELEVEN_MODEL}
+            if settings:
+                body["settings"] = settings
             if prior_request_ids:
                 # Carry recent request ids so prosody stays continuous across batches.
                 body["previous_request_ids"] = prior_request_ids[-3:]
@@ -454,7 +461,63 @@ def render_dialogue_audio(script):
     if not wrote_any:
         print("⚠️  No audio was generated.")
         return None
+
+    _append_trailing_silence(
+        output_filename, getattr(config, "ELEVEN_TRAILING_SILENCE_SECONDS", 0)
+    )
     return output_filename
+
+
+# MPEG-1 Layer III header lookup tables (used to build matching silent frames).
+_MP3_BITRATES_KBPS = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0]
+_MP3_SAMPLERATES_HZ = [44100, 48000, 32000, 0]
+
+
+def _append_trailing_silence(path, seconds):
+    """Appends `seconds` of silence to an MP3 by writing matching silent frames.
+
+    ElevenLabs has no trailing-silence parameter and eleven_v4 ignores <break>
+    tags, so we synthesize the silence ourselves. We read the first real MPEG
+    frame header from the file and reuse it verbatim (same version, layer,
+    bitrate, sample rate, and channel mode), then append constant-length frames
+    whose body is all zeros — which decode as silence. This keeps the existing
+    byte-concatenation approach and needs no extra audio dependencies.
+    """
+    if not seconds or seconds <= 0:
+        return
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+
+        # Find the first frame sync: 0xFF followed by 111x xxxx.
+        i = data.find(b"\xff")
+        while i != -1 and i + 4 <= len(data) and (data[i + 1] & 0xE0) != 0xE0:
+            i = data.find(b"\xff", i + 1)
+        if i == -1 or i + 4 > len(data):
+            print("⚠️  No MP3 frame header found; skipping trailing silence.")
+            return
+
+        h = data[i:i + 4]
+        version_id = (h[1] >> 3) & 0x03   # 0b11 = MPEG-1
+        layer = (h[1] >> 1) & 0x03        # 0b01 = Layer III
+        bitrate = _MP3_BITRATES_KBPS[(h[2] >> 4) & 0x0F] * 1000
+        samplerate = _MP3_SAMPLERATES_HZ[(h[2] >> 2) & 0x03]
+        if version_id != 0b11 or layer != 0b01 or not bitrate or not samplerate:
+            print("⚠️  Unexpected MP3 format; skipping trailing silence.")
+            return
+
+        # Clear the padding bit so every appended frame is the same length.
+        header = bytes([h[0], h[1], h[2] & ~0x02, h[3]])
+        frame_len = (144 * bitrate) // samplerate
+        silent_frame = header + b"\x00" * (frame_len - 4)
+
+        samples_per_frame = 1152  # MPEG-1 Layer III
+        n_frames = int(round(seconds * samplerate / samples_per_frame))
+        with open(path, "ab") as f:
+            f.write(silent_frame * n_frames)
+        print(f"Appended ~{seconds}s of trailing silence ({n_frames} frames).")
+    except Exception as exc:  # noqa: BLE001 — never let a trailing tweak kill the run
+        print(f"⚠️  Could not append trailing silence ({exc}); continuing.")
 
 def send_via_telegram(audio_file, text_file):
     """Pushes the audio file AND the transcript to your phone."""

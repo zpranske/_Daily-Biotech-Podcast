@@ -61,6 +61,20 @@ SPEAKER_VOICES = {
 # batch turns up to this many characters and stitch the audio. Keep below 2000.
 DIALOGUE_CHAR_BUDGET = 1800
 
+# Voice expressiveness, sent as ElevenLabs' top-level `settings.stability`.
+# ElevenLabs: lower values give a broader emotional range; higher values make
+# the delivery calmer and more even ("monotonous voice with limited emotion").
+# The API default is 0.5. There's no literal "-30%" dial — stability is a
+# continuous knob and emotion also comes from the text — so raise this to pull
+# back the over-acting: ~0.65 noticeably calms it, 0.75+ is quite flat, 0.5 is
+# stock. Set to None to send no stability and use the API default.
+ELEVEN_STABILITY = 0.65
+
+# Seconds of silence to append to the end of the rendered MP3 (0 disables it).
+# ElevenLabs has no trailing-silence option and eleven_v4 ignores <break> tags,
+# so we append silent MP3 frames (format matched to the stream) after synthesis.
+ELEVEN_TRAILING_SILENCE_SECONDS = 10
+
 # How many recent daily summaries to load as "context" before writing a new
 # script. These condensed summaries (not full transcripts) are fed to the script
 # model so it can avoid repeating stories and connect today's news to running
