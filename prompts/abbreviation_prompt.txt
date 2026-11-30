@@ -24,6 +24,8 @@ EXAMPLES:
 - DUX4 -> "ducks-four"
 - BAFF -> "baff" (read as a word)
 - APRIL -> "april" (read as a word)
+- MET -> "met" (read as a word)
+- c-MET -> "see-met"
 
 2. Also modify certain syntactical abbreviations as needed, using good judgment to determine what will read most naturally.
 
@@ -42,5 +44,6 @@ EXAMPLES:
 - "iRegene" -> "/ˈaɪrɛdʒiːn/"
 - "smFISH" -> "/ess,ɛm fɪʃ/"
 - "siRNA" -> "/ess,aɪ/RNA"
+- "BioNTech" -> "/baɪˈɒntɛk/"
 
 Output the full script with these modifications. Do not change the sentence structure or content.
