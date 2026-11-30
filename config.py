@@ -27,8 +27,15 @@ SCRIPT_MAX_TOKENS = 12000
 SUMMARY_MODEL = "claude-haiku-5-5"
 
 # Model used to rewrite acronyms/abbreviations phonetically for TTS (optimize_script_for_audio).
-# Still on OpenAI — a text step that prepares the script before audio synthesis.
-ABBREVIATION_MODEL = "gpt-5.6-luna"
+# Runs on Anthropic's Claude API — use a Claude model id here. It's a light
+# rewrite task, so the cheap Haiku model with thinking off is plenty.
+ABBREVIATION_MODEL = "claude-haiku-5-5"
+
+# Max tokens for the phonetic rewrite. The output is roughly the same length as
+# the input script (~1250-1750 words ≈ 2500-3500 tokens). Thinking is disabled
+# for this step, so the ceiling only needs to cover the visible rewrite; 8000
+# leaves ample headroom.
+ABBREVIATION_MAX_TOKENS = 8000
 
 # --- ElevenLabs Text-to-Dialogue (audio synthesis) ---
 # The script is a two-host dialogue; each turn is labelled HOST: or EXPERT:

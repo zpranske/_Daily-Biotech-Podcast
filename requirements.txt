@@ -1,4 +1,3 @@
-openai
 anthropic
 requests
 beautifulsoup4

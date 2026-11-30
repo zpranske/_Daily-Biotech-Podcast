@@ -1,7 +1,6 @@
 import feedparser
 import requests
 from bs4 import BeautifulSoup
-from openai import OpenAI
 import anthropic
 import os
 import datetime
@@ -10,9 +9,9 @@ import re
 import config
 
 # --- CONFIGURATION ---
-# Script generation runs on Claude (Anthropic); TTS + abbreviation still use OpenAI.
+# Text steps (script, summary, phonetic rewrite) run on Claude (Anthropic);
+# audio synthesis runs on ElevenLabs. No OpenAI dependency anymore.
 ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
-OPENAI_API_KEY = os.environ["OPENAI_API_KEY"]
 ELEVENLABS_API_KEY = os.environ["ELEVENLABS_API_KEY"]
 
 # ElevenLabs multi-speaker audio endpoint (renders the two-host dialogue).
@@ -40,7 +39,6 @@ SUMMARIES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "summar
 # TTS, and archive, so test runs don't affect the context window or dedupe.
 SCRIPT_ONLY = os.environ.get("SCRIPT_ONLY", "").lower() in ("1", "true", "yes")
 
-client = OpenAI(api_key=OPENAI_API_KEY)
 anthropic_client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
 
 
@@ -302,14 +300,28 @@ def optimize_script_for_audio(script_text):
         "these labels, and do not change the order of turns."
     )
 
-    response = client.chat.completions.create(
-        model=config.ABBREVIATION_MODEL,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": script_text}
-        ]
-    )
-    return response.choices[0].message.content
+    # This is only a pronunciation polish step. If it fails for any reason, fall
+    # back to the original (correctly labelled) script so the run still produces
+    # audio rather than crashing after the billed script + summary steps.
+    try:
+        response = anthropic_client.messages.create(
+            model=config.ABBREVIATION_MODEL,
+            max_tokens=config.ABBREVIATION_MAX_TOKENS,
+            thinking={"type": "disabled"},  # light rewrite — keep it cheap + fast
+            output_config={"effort": "low"},
+            system=system_prompt,
+            messages=[{"role": "user", "content": script_text}],
+        )
+        rewritten = "".join(
+            block.text for block in response.content if block.type == "text"
+        ).strip()
+        if not rewritten:
+            print("⚠️  Phonetic rewrite came back empty; using the original script.")
+            return script_text
+        return rewritten
+    except Exception as exc:  # noqa: BLE001 — don't let a polish step kill the run
+        print(f"⚠️  Phonetic rewrite failed ({exc}); using the original script.")
+        return script_text
 
 
 # Matches a speaker label (HOST:/EXPERT:) at the start of a line.
