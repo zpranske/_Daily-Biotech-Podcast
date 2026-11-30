@@ -54,7 +54,7 @@ ELEVEN_OUTPUT_FORMAT = "mp3_44100_128"
 # left must match the labels the script uses (HOST / EXPERT).
 SPEAKER_VOICES = {
     "HOST": "3svOJAOhuPHXwQC2H5eq",
-    "EXPERT": "dMyQqiVXTU80dDl2eNK8",
+    "EXPERT": "NDTYOmYEjbDIVCKB35i3",
 }
 
 # Text-to-Dialogue is most reliable at <= ~2000 characters per request, so we
