@@ -452,7 +452,13 @@ def render_dialogue_audio(script):
                 print(f"❌ ElevenLabs failed (batch {i + 1}): {r.status_code} {r.text[:500]}")
                 continue
 
-            f.write(r.content)
+            # Strip each segment's ID3 tag + Xing/Info header frame so the stitched
+            # file is one continuous CBR stream (mid-stream headers break seeking).
+            frames = _strip_mp3_headers(r.content)
+            if not frames:
+                print(f"⚠️  Batch {i + 1} returned no decodable audio; skipping.")
+                continue
+            f.write(frames)
             wrote_any = True
             rid = r.headers.get("request-id")
             if rid:
@@ -468,51 +474,101 @@ def render_dialogue_audio(script):
     return output_filename
 
 
-# MPEG-1 Layer III header lookup tables (used to build matching silent frames).
+# --- MP3 stream helpers (keep the stitched file a clean, seekable CBR stream) ---
+# MPEG-1 Layer III header lookup tables.
 _MP3_BITRATES_KBPS = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0]
 _MP3_SAMPLERATES_HZ = [44100, 48000, 32000, 0]
+
+
+def _parse_mp3_frame(b, off):
+    """Parses an MPEG-1 Layer III frame header at `off`; returns None if it isn't one."""
+    if off + 4 > len(b) or b[off] != 0xFF or (b[off + 1] & 0xE0) != 0xE0:
+        return None
+    version_id = (b[off + 1] >> 3) & 0x03    # 0b11 = MPEG-1
+    layer = (b[off + 1] >> 1) & 0x03         # 0b01 = Layer III
+    bitrate = _MP3_BITRATES_KBPS[(b[off + 2] >> 4) & 0x0F] * 1000
+    samplerate = _MP3_SAMPLERATES_HZ[(b[off + 2] >> 2) & 0x03]
+    padding = (b[off + 2] >> 1) & 0x01
+    channel_mode = (b[off + 3] >> 6) & 0x03  # 0b11 = mono
+    if version_id != 0b11 or layer != 0b01 or not bitrate or not samplerate:
+        return None
+    return {
+        "header": b[off:off + 4],
+        "bitrate": bitrate,
+        "samplerate": samplerate,
+        "channel_mode": channel_mode,
+        "frame_len": (144 * bitrate) // samplerate + padding,
+    }
+
+
+def _find_first_frame(b, start=0):
+    """Returns the offset of the first valid MP3 frame at/after `start`, or -1."""
+    i = b.find(b"\xff", start)
+    while i != -1:
+        if (i + 1 < len(b)) and (b[i + 1] & 0xE0) == 0xE0 and _parse_mp3_frame(b, i):
+            return i
+        i = b.find(b"\xff", i + 1)
+    return -1
+
+
+def _is_xing_info_frame(b, off, frame):
+    """True if the frame at `off` carries a Xing/Info/VBRI tag (metadata, not audio)."""
+    side_info = 17 if frame["channel_mode"] == 0b11 else 32  # MPEG-1 side-info size
+    if b[off + 4 + side_info:off + 4 + side_info + 4] in (b"Xing", b"Info"):
+        return True
+    return b[off + 4 + 32:off + 4 + 36] == b"VBRI"
+
+
+def _strip_mp3_headers(segment):
+    """Returns just the audio frames of one ElevenLabs MP3 segment.
+
+    Each batch comes back as a standalone MP3 with its own ID3v2 tag and a leading
+    Xing/Info metadata frame. Concatenating whole segments embeds a metadata header
+    mid-stream for every batch, and the first one describes only batch 1 — which
+    breaks a player's time->byte seek math (the scrubber and the audio disagree,
+    and pause/resume jumps). Dropping the ID3 tag and the metadata frame from each
+    segment leaves one continuous CBR stream that seeks linearly.
+    """
+    i = 0
+    # Skip a leading ID3v2 tag (10-byte header + syncsafe size + optional footer).
+    if segment[:3] == b"ID3" and len(segment) >= 10:
+        size = (segment[6] << 21) | (segment[7] << 14) | (segment[8] << 7) | segment[9]
+        footer = 10 if (segment[5] & 0x10) else 0
+        i = 10 + size + footer
+    i = _find_first_frame(segment, i)
+    if i == -1:
+        return b""
+    frame = _parse_mp3_frame(segment, i)
+    if frame and _is_xing_info_frame(segment, i, frame):
+        i += frame["frame_len"]  # drop the metadata-only frame
+    return segment[i:]
 
 
 def _append_trailing_silence(path, seconds):
     """Appends `seconds` of silence to an MP3 by writing matching silent frames.
 
     ElevenLabs has no trailing-silence parameter and eleven_v4 ignores <break>
-    tags, so we synthesize the silence ourselves. We read the first real MPEG
-    frame header from the file and reuse it verbatim (same version, layer,
-    bitrate, sample rate, and channel mode), then append constant-length frames
-    whose body is all zeros — which decode as silence. This keeps the existing
-    byte-concatenation approach and needs no extra audio dependencies.
+    tags, so we synthesize the silence ourselves: reuse the stream's own first
+    frame header (same bitrate, sample rate, and channel mode) and append
+    constant-length frames whose body is all zeros, which decode as silence.
+    Needs no extra audio dependencies.
     """
     if not seconds or seconds <= 0:
         return
     try:
         with open(path, "rb") as f:
             data = f.read()
-
-        # Find the first frame sync: 0xFF followed by 111x xxxx.
-        i = data.find(b"\xff")
-        while i != -1 and i + 4 <= len(data) and (data[i + 1] & 0xE0) != 0xE0:
-            i = data.find(b"\xff", i + 1)
-        if i == -1 or i + 4 > len(data):
+        i = _find_first_frame(data)
+        frame = _parse_mp3_frame(data, i) if i != -1 else None
+        if not frame:
             print("⚠️  No MP3 frame header found; skipping trailing silence.")
             return
-
-        h = data[i:i + 4]
-        version_id = (h[1] >> 3) & 0x03   # 0b11 = MPEG-1
-        layer = (h[1] >> 1) & 0x03        # 0b01 = Layer III
-        bitrate = _MP3_BITRATES_KBPS[(h[2] >> 4) & 0x0F] * 1000
-        samplerate = _MP3_SAMPLERATES_HZ[(h[2] >> 2) & 0x03]
-        if version_id != 0b11 or layer != 0b01 or not bitrate or not samplerate:
-            print("⚠️  Unexpected MP3 format; skipping trailing silence.")
-            return
-
+        h = frame["header"]
         # Clear the padding bit so every appended frame is the same length.
         header = bytes([h[0], h[1], h[2] & ~0x02, h[3]])
-        frame_len = (144 * bitrate) // samplerate
+        frame_len = (144 * frame["bitrate"]) // frame["samplerate"]
         silent_frame = header + b"\x00" * (frame_len - 4)
-
-        samples_per_frame = 1152  # MPEG-1 Layer III
-        n_frames = int(round(seconds * samplerate / samples_per_frame))
+        n_frames = int(round(seconds * frame["samplerate"] / 1152))  # MPEG-1 L3
         with open(path, "ab") as f:
             f.write(silent_frame * n_frames)
         print(f"Appended ~{seconds}s of trailing silence ({n_frames} frames).")
