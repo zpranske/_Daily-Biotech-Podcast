@@ -13,6 +13,10 @@ import config
 # Script generation runs on Claude (Anthropic); TTS + abbreviation still use OpenAI.
 ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
 OPENAI_API_KEY = os.environ["OPENAI_API_KEY"]
+ELEVENLABS_API_KEY = os.environ["ELEVENLABS_API_KEY"]
+
+# ElevenLabs multi-speaker audio endpoint (renders the two-host dialogue).
+ELEVEN_TTD_URL = "https://api.elevenlabs.io/v1/text-to-dialogue"
 TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
 TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
 
@@ -284,11 +288,19 @@ def generate_context_summary(clean_script):
     return "".join(block.text for block in response.content if block.type == "text").strip()
 
 def optimize_script_for_audio(script_text):
-    """Rewrites acronyms phonetically so TTS pronounces them correctly."""
-    
+    """Rewrites acronyms phonetically so TTS pronounces them correctly.
+
+    Runs on the labelled dialogue script, so it must leave the HOST:/EXPERT:
+    turn labels untouched (parse_dialogue relies on them afterward).
+    """
     print("Optimizing script for TTS pronunciation...")
 
-    system_prompt = load_prompt("abbreviation_prompt.txt")
+    system_prompt = load_prompt("abbreviation_prompt.txt") + (
+        "\n\nIMPORTANT: The script is a two-speaker dialogue. Preserve every "
+        "'HOST:' and 'EXPERT:' speaker label exactly as written, each at the "
+        "start of its own line. Do not add, remove, rename, merge, or move "
+        "these labels, and do not change the order of turns."
+    )
 
     response = client.chat.completions.create(
         model=config.ABBREVIATION_MODEL,
@@ -299,44 +311,132 @@ def optimize_script_for_audio(script_text):
     )
     return response.choices[0].message.content
 
-def text_to_speech(script):
-    """Generates MP3 using OpenAI TTS (Handles long scripts)."""
-    max_length = 4096
-    chunks = []
-    
-    if len(script) > max_length:
-        print(f"Script is long ({len(script)} chars). Splitting into chunks...")
-        current_chunk = ""
-        for paragraph in script.split("\n"):
-            if len(current_chunk) + len(paragraph) + 1 < max_length:
-                current_chunk += paragraph + "\n"
-            else:
-                chunks.append(current_chunk)
-                current_chunk = paragraph + "\n"
-        if current_chunk:
-            chunks.append(current_chunk)
-    else:
-        chunks = [script]
+
+# Matches a speaker label (HOST:/EXPERT:) at the start of a line.
+_SPEAKER_RE = re.compile(r"^[ \t]*(HOST|EXPERT)[ \t]*:[ \t]*", re.IGNORECASE | re.MULTILINE)
+
+
+def parse_dialogue(script):
+    """Splits a labelled script into ordered turns [{"speaker", "text"}].
+
+    Speakers are tagged HOST:/EXPERT: at the start of a line. If no labels are
+    found, the whole script becomes a single HOST turn so audio still renders.
+    """
+    matches = list(_SPEAKER_RE.finditer(script))
+    if not matches:
+        text = script.strip()
+        return [{"speaker": "HOST", "text": text}] if text else []
+
+    turns = []
+    for i, m in enumerate(matches):
+        speaker = m.group(1).upper()
+        start = m.end()
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(script)
+        text = script[start:end].strip()
+        if text:
+            turns.append({"speaker": speaker, "text": text})
+    return turns
+
+
+def _split_long_text(text, budget):
+    """Splits a single turn's text into <=budget pieces at whitespace."""
+    if len(text) <= budget:
+        return [text]
+    pieces = []
+    remaining = text.strip()
+    while len(remaining) > budget:
+        cut = remaining.rfind(" ", 0, budget)
+        if cut <= 0:
+            cut = budget  # no space found; hard cut
+        pieces.append(remaining[:cut].strip())
+        remaining = remaining[cut:].strip()
+    if remaining:
+        pieces.append(remaining)
+    return pieces
+
+
+def _batch_inputs(inputs, budget):
+    """Groups {text, voice_id} inputs into batches under `budget` total chars."""
+    batches, current, current_len = [], [], 0
+    for item in inputs:
+        tlen = len(item["text"])
+        if current and current_len + tlen > budget:
+            batches.append(current)
+            current, current_len = [], 0
+        current.append(item)
+        current_len += tlen
+    if current:
+        batches.append(current)
+    return batches
+
+
+def render_dialogue_audio(script):
+    """Renders the labelled two-host script to one MP3 via ElevenLabs.
+
+    Parses the script into turns, maps each speaker to a voice id, batches the
+    turns under the per-request character budget, calls the Text-to-Dialogue
+    endpoint, and stitches the returned MP3 segments. Returns the file path, or
+    None if nothing could be synthesized.
+    """
+    turns = parse_dialogue(script)
+    if not turns:
+        print("⚠️  No dialogue turns parsed; skipping audio.")
+        return None
+
+    missing = sorted({t["speaker"] for t in turns} - set(config.SPEAKER_VOICES))
+    if missing:
+        print(f"⚠️  No voice id configured for speaker(s): {', '.join(missing)}")
+
+    # Build the flat inputs list (splitting any over-long turn), preserving order.
+    inputs = []
+    fallback_voice = config.SPEAKER_VOICES.get("HOST")
+    for turn in turns:
+        voice_id = config.SPEAKER_VOICES.get(turn["speaker"], fallback_voice)
+        for piece in _split_long_text(turn["text"], config.DIALOGUE_CHAR_BUDGET):
+            inputs.append({"text": piece, "voice_id": voice_id})
+
+    batches = _batch_inputs(inputs, config.DIALOGUE_CHAR_BUDGET)
+    headers = {
+        "xi-api-key": ELEVENLABS_API_KEY,
+        "Content-Type": "application/json",
+        "Accept": "audio/mpeg",
+    }
+    params = {"output_format": config.ELEVEN_OUTPUT_FORMAT}
 
     output_filename = "daily_update.mp3"
-    
-    with open(output_filename, "wb") as f:
-        for i, chunk in enumerate(chunks):
-            if not chunk.strip(): continue
-            
-            print(f"Synthesizing audio part {i+1}/{len(chunks)}...")
-            try:
-                response = client.audio.speech.create(
-                    model=config.TTS_MODEL,
-                    voice=config.TTS_VOICE,
-                    input=chunk,
-                    instructions=load_prompt("tts_instructions.txt")
-                )
-                for audio_data in response.iter_bytes():
-                    f.write(audio_data)
-            except Exception as e:
-                print(f"Error on chunk {i+1}: {e}")
+    prior_request_ids = []
+    wrote_any = False
 
+    with open(output_filename, "wb") as f:
+        for i, batch in enumerate(batches):
+            body = {"inputs": batch, "model_id": config.ELEVEN_MODEL}
+            if prior_request_ids:
+                # Carry recent request ids so prosody stays continuous across batches.
+                body["previous_request_ids"] = prior_request_ids[-3:]
+
+            chars = sum(len(b["text"]) for b in batch)
+            print(f"Synthesizing dialogue batch {i + 1}/{len(batches)} ({chars} chars)...")
+            try:
+                r = requests.post(
+                    ELEVEN_TTD_URL, headers=headers, params=params, json=body, timeout=120
+                )
+            except Exception as e:
+                print(f"❌ Error on batch {i + 1}: {e}")
+                continue
+
+            if r.status_code != 200:
+                print(f"❌ ElevenLabs failed (batch {i + 1}): {r.status_code} {r.text[:500]}")
+                continue
+
+            f.write(r.content)
+            wrote_any = True
+            rid = r.headers.get("request-id")
+            if rid:
+                prior_request_ids.append(rid)
+
+    if not wrote_any:
+        print("⚠️  No audio was generated.")
+        return None
     return output_filename
 
 def send_via_telegram(audio_file, text_file):
@@ -436,14 +536,14 @@ def main():
     else:
         print("⚠️  Empty context summary; skipping save.")
 
-    # 4. Generate PHONETIC Script (For Robots)
+    # 4. Generate PHONETIC Script (For Robots), labels preserved
     audio_script = optimize_script_for_audio(clean_script)
-    
-    # 5. Generate Audio from Phonetic Script
+
+    # 5. Render two-host audio via ElevenLabs Text-to-Dialogue
     print("Synthesizing audio...")
-    audio_path = text_to_speech(audio_script)
-    
-    # 6. Send clean text and phonetic audio
+    audio_path = render_dialogue_audio(audio_script)
+
+    # 6. Send clean text and the rendered audio
     print("Sending to Telegram...")
     send_via_telegram(audio_path, transcript_filename)
     print("Done!")
