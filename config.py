@@ -53,8 +53,8 @@ ELEVEN_OUTPUT_FORMAT = "mp3_44100_128"
 # dashboard (Voices → a voice → "ID", or the Voice Library). The label on the
 # left must match the labels the script uses (HOST / EXPERT).
 SPEAKER_VOICES = {
-    "HOST": "1SM7GgM6IMuvQlz2BwM3",
-    "EXPERT": "56AoDkrOh6qfVPDXZ7Pt",
+    "HOST": "3svOJAOhuPHXwQC2H5eq",
+    "EXPERT": "dMyQqiVXTU80dDl2eNK8",
 }
 
 # Text-to-Dialogue is most reliable at <= ~2000 characters per request, so we
@@ -68,7 +68,7 @@ DIALOGUE_CHAR_BUDGET = 1800
 # continuous knob and emotion also comes from the text — so raise this to pull
 # back the over-acting: ~0.65 noticeably calms it, 0.75+ is quite flat, 0.5 is
 # stock. Set to None to send no stability and use the API default.
-ELEVEN_STABILITY = 0.65
+ELEVEN_STABILITY = 0.8
 
 # Seconds of silence to append to the end of the rendered MP3 (0 disables it).
 # ElevenLabs has no trailing-silence option and eleven_v4 ignores <break> tags,
