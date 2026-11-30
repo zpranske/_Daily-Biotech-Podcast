@@ -7,40 +7,34 @@ Currently configured for Fierce Biotech news, but easily customizable for any RS
 ## Setup Guide
 
 Follow these steps to fork this project and set it up for your own personal use. It takes about 10 minutes and requires no server hosting.
-Note: Audio synthesis (ElevenLabs) is the bulk of the per-run cost — ElevenLabs bills by characters/credits, so a ~1000-2000 word script is the main driver. The Claude script-writing and OpenAI pronunciation steps are comparatively cheap. Use SCRIPT_ONLY (beta) mode to iterate on the script without spending on audio.
+Note: Audio synthesis (ElevenLabs) is the bulk of the per-run cost — ElevenLabs bills by characters/credits, so a ~1000-2000 word script is the main driver. The Claude script-writing, summary, and pronunciation steps are comparatively cheap. Use SCRIPT_ONLY (beta) mode to iterate on the script without spending on audio.
 
 ### 1. Prerequisites
-You will need five things before you start. Instructions for getting these are below.
-1. An Anthropic (Claude) API Key — used to write the podcast script
-2. An OpenAI API Key — used for the acronym/pronunciation rewrite step (Make sure your account is funded with a few dollars, as the API requires prepaid credits)
-3. An ElevenLabs API Key — used to synthesize the two-host audio
-4. A Telegram Bot Token
-5. Your personal Telegram Chat ID
+You will need four things before you start. Instructions for getting these are below.
+1. An Anthropic (Claude) API Key — used to write the podcast script, condense summaries, and rewrite acronyms phonetically
+2. An ElevenLabs API Key — used to synthesize the two-host audio
+3. A Telegram Bot Token
+4. Your personal Telegram Chat ID
 
 ### 2a. Get your Anthropic API Key
 0. Create an Anthropic account at console.anthropic.com, if you don't have one yet
 1. Add a few dollars of credit under **Billing** (the API requires prepaid credits)
 2. Go to **Settings → API keys** and click **Create Key**. Name it whatever you want (e.g. "Podcast Bot"). This is your **ANTHROPIC_API_KEY**
 
-### 2b. Get your OpenAI API Key
-0. Create an OpenAI account, if you don't have one yet
-1. Go to platform.openai.com/api-keys
-2. Create a new secret key, and call it whatever you want (e.g. "Podcast Bot"). This is your **OPENAI_API_KEY**
-
-### 2c. Get your ElevenLabs API Key and pick two voices
+### 2b. Get your ElevenLabs API Key and pick two voices
 0. Create an account at elevenlabs.io (a paid plan or credits are needed for API use)
 1. Go to your profile → **API Keys** and create a key. This is your **ELEVENLABS_API_KEY**
 2. Choose two voices for the hosts from **Voices** (your library or the Voice Library). Open each voice and copy its **Voice ID**
 3. Put those two IDs into `SPEAKER_VOICES` in **config.py** (`HOST` and `EXPERT`)
 
-### 2d. Create Your Telegram Bot
+### 2c. Create Your Telegram Bot
 0. Create a Telegram account, if you don't have one yet
 1. Open Telegram and search for "BotFather" (the official bot creation tool)
 2. Send the message '/newbot' and follow the prompts to give your bot a name and username. Call it whatever you want; e.g. "FierceSyncBot"
 3. BotFather will give you an HTTP API Token (it looks like '123456789:ABCdefGHIjklmNoPQRstuvwxyz'). This is your **TELEGRAM_TOKEN**
 4. **Important:** Search for your newly created bot's username in Telegram and click Start (or send it a message)
 
-### 2e. Get Your Personal Telegram Chat ID
+### 2d. Get Your Personal Telegram Chat ID
 1. In Telegram, search for "@GetMyIDBot"
 2. Click Start or send it a message
 3. It will reply with your personal ID number (e.g., '123456789'). This is your **TELEGRAM_CHAT_ID**
@@ -48,9 +42,8 @@ You will need five things before you start. Instructions for getting these are b
 ### 3. Fork and Configure the Repository
 1. Fork this repository to copy it to your GitHub
 2. In your forked repository, go to Settings -> Secrets and variables -> Actions
-3. Click "New repository secret" and add the following five secrets exactly as spelled:
+3. Click "New repository secret" and add the following four secrets exactly as spelled:
   **ANTHROPIC_API_KEY**: Paste your Anthropic API key here
-  **OPENAI_API_KEY**: Paste your OpenAI API key here
   **ELEVENLABS_API_KEY**: Paste your ElevenLabs API key here
   **TELEGRAM_TOKEN**: Paste your BotFather token here
   **TELEGRAM_CHAT_ID**: Paste your personal ID number here
@@ -97,7 +90,6 @@ You can easily tweak this script for your specific needs by editing 'daily_brief
 * 'requests' (scraping + ElevenLabs Text-to-Dialogue audio)
 * 'beautifulsoup4'
 * 'feedparser'
-* 'anthropic' (script generation)
-* 'openai' (acronym/pronunciation rewrite)
+* 'anthropic' (script generation, summaries, acronym/pronunciation rewrite)
 
 *(These are handled automatically by 'requirements.txt' via GitHub Actions).*
