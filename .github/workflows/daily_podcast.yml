@@ -8,6 +8,10 @@ on:
         description: "Beta test: generate the script only (no TTS, no archive commit)"
         type: boolean
         default: false
+      no_audio:
+        description: "Text only: script + transcript + committed summary/archive, but no ElevenLabs audio"
+        type: boolean
+        default: false
 
 # Needed so the workflow can commit the transcript archive back to the repo.
 permissions:
@@ -39,6 +43,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           # Empty on scheduled runs, so those always run the full pipeline.
           SCRIPT_ONLY: ${{ inputs.script_only }}
+          NO_AUDIO: ${{ inputs.no_audio }}
         run: python daily_brief.py
 
       - name: Commit transcript archive

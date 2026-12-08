@@ -7,7 +7,7 @@ Currently configured for Fierce Biotech news, but easily customizable for any RS
 ## Setup Guide
 
 Follow these steps to fork this project and set it up for your own personal use. It takes about 10 minutes and requires no server hosting.
-Note: Audio synthesis (ElevenLabs) is the bulk of the per-run cost — ElevenLabs bills by characters/credits, so a ~1000-2000 word script is the main driver. The Claude script-writing, summary, and pronunciation steps are comparatively cheap. Use SCRIPT_ONLY (beta) mode to iterate on the script without spending on audio.
+Note: Audio synthesis (ElevenLabs) is the bulk of the per-run cost — ElevenLabs bills by characters/credits, so a ~1000-2000 word script is the main driver. The Claude script-writing, summary, and pronunciation steps are comparatively cheap. To skip the audio spend, use **no-audio mode** (still delivers + archives the transcript) or **script-only beta mode** (lightest, no commit) — see **Run Modes** below.
 
 ### 1. Prerequisites
 You will need four things before you start. Instructions for getting these are below.
@@ -69,11 +69,21 @@ This requires the workflow's `permissions: contents: write` (already set in the 
 
 ---
 
-## Script-Only (Beta) Mode
+## Run Modes
 
-To test prompt or script changes without paying for TTS, go to **Actions → Daily Biotech Podcast → Run workflow** and tick **"Beta test: generate the script only"**. The transcript is sent to Telegram with a `[BETA]` caption; the phonetic rewrite, audio, and archive commit are skipped so test runs don't affect the context window. Scheduled runs are unaffected.
+The pipeline has three run modes, all selectable from **Actions → Daily Biotech Podcast → Run workflow** (scheduled runs always use the full pipeline):
 
-Locally: set `SCRIPT_ONLY=1` before running `python daily_brief.py`.
+| Mode | Script + transcript | Commit summary/archive | ElevenLabs audio | Telegram caption |
+|------|:---:|:---:|:---:|:---:|
+| **Full** (default / scheduled) | ✅ | ✅ | ✅ | *(none)* |
+| **No-audio** (tick *"Text only…"*) | ✅ | ✅ | ❌ | `[TEXT-ONLY]` |
+| **Script-only (beta)** (tick *"Beta test…"*) | ✅ | ❌ | ❌ | `[BETA]` |
+
+**No-audio mode** does everything the full run does *except* the ElevenLabs synthesis: it writes and sends the transcript and commits the context summary + seen-article list, so the context window and URL dedupe advance normally. Use it on mornings when you just want to read, and to save ElevenLabs credits. Locally: `NO_AUDIO=1 python daily_brief.py`.
+
+> **Automatic fallback:** a full run that can't render audio (ElevenLabs error, or out of credits) automatically degrades to no-audio behavior — the summary/archive are still committed and the transcript is still delivered (tagged `[TEXT-ONLY]`), so you never lose a morning's update to an audio failure.
+
+**Script-only (beta) mode** is the lightest: it sends the transcript with a `[BETA]` caption but skips the phonetic rewrite, audio, **and** the archive/summary commit, so test runs don't touch the context window or dedupe. Locally: `SCRIPT_ONLY=1 python daily_brief.py`. (If both are set, script-only wins.)
 
 ---
 

@@ -39,6 +39,13 @@ SUMMARIES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "summar
 # TTS, and archive, so test runs don't affect the context window or dedupe.
 SCRIPT_ONLY = os.environ.get("SCRIPT_ONLY", "").lower() in ("1", "true", "yes")
 
+# No-audio mode: do everything EXCEPT the ElevenLabs synthesis — write the
+# script, send the transcript, and commit the archive + context summary (so the
+# context window and URL dedupe advance normally). Meant for read-only mornings,
+# and the pipeline also falls back to this behaviour automatically if a render
+# fails (e.g. out of ElevenLabs credits). SCRIPT_ONLY takes precedence over this.
+NO_AUDIO = os.environ.get("NO_AUDIO", "").lower() in ("1", "true", "yes")
+
 anthropic_client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
 
 
@@ -599,7 +606,13 @@ def send_via_telegram(audio_file, text_file):
     # 2. Send Transcript
     try:
         with open(text_file, 'rb') as doc:
-            caption = f"{'[BETA] ' if SCRIPT_ONLY else ''}Transcript {datetime.date.today()}"
+            if SCRIPT_ONLY:
+                tag = "[BETA] "
+            elif audio_file is None:
+                tag = "[TEXT-ONLY] "  # NO_AUDIO mode, or an audio render that failed
+            else:
+                tag = ""
+            caption = f"{tag}Transcript {datetime.date.today()}"
             payload = {'chat_id': TELEGRAM_CHAT_ID, 'caption': caption}
             files = {'document': doc}
             r = requests.post(url_doc, data=payload, files=files, timeout=30)
@@ -672,14 +685,25 @@ def main():
     else:
         print("⚠️  Empty context summary; skipping save.")
 
-    # 4. Generate PHONETIC Script (For Robots), labels preserved
-    audio_script = optimize_script_for_audio(clean_script)
+    # 4. Audio — unless we're skipping it. NO_AUDIO is the deliberate read-only
+    #    mode; the same text-only path also catches an ElevenLabs failure below,
+    #    so a run out of credits still delivers the transcript (archive + summary
+    #    above are already committed).
+    audio_path = None
+    if NO_AUDIO:
+        print("NO_AUDIO mode: skipping the phonetic rewrite and ElevenLabs "
+              "synthesis; delivering the transcript only.")
+    else:
+        # 4a. PHONETIC Script (For Robots), labels preserved.
+        audio_script = optimize_script_for_audio(clean_script)
+        # 4b. Render two-host audio via ElevenLabs Text-to-Dialogue.
+        print("Synthesizing audio...")
+        audio_path = render_dialogue_audio(audio_script)
+        if audio_path is None:
+            print("⚠️  Audio synthesis produced nothing (ElevenLabs error or out "
+                  "of credits?). Falling back to text-only delivery.")
 
-    # 5. Render two-host audio via ElevenLabs Text-to-Dialogue
-    print("Synthesizing audio...")
-    audio_path = render_dialogue_audio(audio_script)
-
-    # 6. Send clean text and the rendered audio
+    # 5. Send: the transcript always, plus the audio when we have it.
     print("Sending to Telegram...")
     send_via_telegram(audio_path, transcript_filename)
     print("Done!")
